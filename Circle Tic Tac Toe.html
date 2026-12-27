@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Circle Tic Tac Toe</title>
+<meta name="claude:search" content="A circle tic tac toe game against a computer opponent. Color in sections on a round board of 4 rings and 8 sectors and get four in a row, straight out, around a ring or in a spiral. Chalkboard look with easy, medium and hard levels.">
+<link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1f3b36;--chalk:#eef2ea;--dim:#a9bdb4;--you:#ffd65a;--ai:#4aa8ff;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--chalk);font:16px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:16px;text-align:center}
+h1{font:400 2.4rem/1.1 "Patrick Hand",cursive;margin:4px 0}
+.opts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
+select,button{font:inherit;background:var(--bg);color:var(--chalk);border:2px solid var(--dim);border-radius:8px;padding:6px 10px;cursor:pointer}
+:focus-visible{outline:3px solid var(--you);outline-offset:2px}
+#status{font:1.5rem "Patrick Hand",cursive;min-height:2.3rem;margin:0}
+svg{width:100%;height:auto;display:block}
+.cell{fill:transparent;stroke:var(--chalk);stroke-width:1.5;cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent}
+.cell:focus{outline:none}
+.cell:hover:not(.taken),.cell:focus-visible{fill:#ffffff1c;outline:none}
+.cell:focus-visible{stroke-width:4;stroke-dasharray:6 4}
+.cell.taken{cursor:default}
+.cell.p1{fill:var(--you)}
+.cell.p2{fill:var(--ai)}
+.cell.faded{fill-opacity:.3}
+text{font:22px sans-serif;fill:var(--bg);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+details{text-align:left;margin-top:12px;color:var(--dim)}
+</style>
+</head>
+<body>
+<main>
+<h1>Circle Tic Tac Toe</h1>
+<div class="opts">
+<label>Difficulty <select id="level"><option value="0">Easy</option><option value="1" selected>Medium</option><option value="2">Hard</option></select></label>
+<label>First move <select id="first"><option value="1">You</option><option value="2">Computer</option></select></label>
+<button id="new">New game</button>
+</div>
+<p id="status" aria-live="polite"></p>
+<svg id="board" viewBox="-205 -205 410 410" role="group" aria-label="Game board"></svg>
+<p>You are yellow, the computer is blue.</p>
+<p id="score"></p>
+<details><summary>How to win</summary>
+<p>Get four in a row in any of three ways:</p>
+<ul><li>Four sections from the center outward in one sector.</li><li>Four neighboring sections around one ring.</li><li>A diagonal spiral: one ring out and one sector over each step, in either direction.</li></ul>
+<p>Based on the game by Cari Horowitz.</p></details>
+</main>
+<script>
+const R=4,S=8,N=32,lines=[],id=(r,s)=>r*S+((s%S)+S)%S,four=[0,1,2,3];
+for(let s=0;s<S;s++){lines.push(four.map(i=>id(i,s)),four.map(i=>id(i,s+i)),four.map(i=>id(i,s-i)));for(let r=0;r<R;r++)lines.push(four.map(i=>id(r,s+i)))}
+const through=Array.from({length:N},(_,c)=>lines.filter(l=>l.includes(c)));
+const $=i=>document.getElementById(i),svg=$('board'),NS='http://www.w3.org/2000/svg';
+let board,turn,over,last,timer,score=[0,0,0];
+try{const v=JSON.parse(localStorage.getItem('cttt'));if(Array.isArray(v)&&v.length===3)score=v}catch(e){}
+const pt=(rad,a)=>(rad*Math.sin(a)).toFixed(2)+' '+(-rad*Math.cos(a)).toFixed(2);
+const cells=[],marks=[];
+for(let c=0;c<N;c++){
+  const r=c>>3,s=c%8,a=s*Math.PI/4,b=a+Math.PI/4,i=r*50,o=i+50;
+  const p=document.createElementNS(NS,'path');
+  p.setAttribute('d',`M${pt(i,a)}L${pt(o,a)}A${o} ${o} 0 0 1 ${pt(o,b)}L${pt(i,b)}`+(i?`A${i} ${i} 0 0 0 ${pt(i,a)}`:'')+'Z');
+  p.setAttribute('tabindex','0');p.setAttribute('role','button');
+  p.onmousedown=e=>e.preventDefault();
+  p.onclick=()=>human(c);
+  p.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();human(c)}};
+  const t=document.createElementNS(NS,'text'),m=pt(r?i+25:33,a+Math.PI/8).split(' ');
+  t.setAttribute('x',m[0]);t.setAttribute('y',m[1]);if(!r)t.style.fontSize='22px';
+  cells.push(p);marks.push(t);svg.append(p);
+}
+svg.append(...marks);
+const winLine=(c,p)=>through[c].find(l=>l.every(x=>board[x]===p));
+const empties=()=>board.map((v,i)=>v?-1:i).filter(i=>i>=0);
+const wins=(c,p)=>{board[c]=p;const w=winLine(c,p);board[c]=0;return w};
+const W=[0,1,8,60,0];
+// value of playing c for p: build own lines and block the other side's
+function value(c,p){let v=0;for(const l of through[c]){let a=0,b=0;for(const x of l){if(board[x]===p)a++;else if(board[x])b++}if(!b)v+=W[a+1];if(!a)v+=W[b+1]*.8}return v}
+const ordered=p=>empties().map(c=>[value(c,p),c]).sort((x,y)=>y[0]-x[0]).map(x=>x[1]);
+function evaluate(p){let v=0;for(const l of lines){let a=0,b=0;for(const x of l){if(board[x]===p)a++;else if(board[x])b++}if(!b)v+=W[a];if(!a)v-=W[b]*1.2}return v}
+let deadline;
+function search(p,depth,al,be){
+  if(Date.now()>deadline)throw 'time';
+  const moves=ordered(p);
+  if(!moves.length)return 0;
+  if(moves.some(c=>wins(c,p)))return 1e6+depth;
+  if(!depth)return evaluate(p);
+  for(const c of moves.slice(0,12)){
+    board[c]=p;let v;
+    try{v=-search(3-p,depth-1,-be,-al)}finally{board[c]=0}
+    if(v>al)al=v;if(al>=be)break;
+  }
+  return al;
+}
+function choose(){
+  const level=+$('level').value,free=empties(),rand=a=>a[Math.random()*a.length|0];
+  const win=free.find(c=>wins(c,2)),block=free.find(c=>wins(c,1));
+  if(level===0){
+    if(win!==undefined&&Math.random()<.6)return win;
+    if(block!==undefined&&Math.random()<.35)return block;
+    return rand(free);
+  }
+  if(win!==undefined)return win;
+  if(block!==undefined)return block;
+  const moves=ordered(2);
+  if(level===1)return rand(moves.slice(0,3));
+  let best=moves[0];deadline=Date.now()+900;
+  try{
+    for(let d=1;d<=9;d++){
+      let top=-Infinity,pick=best;
+      for(const c of [best,...moves.filter(m=>m!==best)].slice(0,16)){
+        board[c]=2;let v;
+        try{v=-search(1,d,-Infinity,-top)}finally{board[c]=0}
+        if(v>top){top=v;pick=c}
+      }
+      best=pick;
+    }
+  }catch(e){if(e!=='time')throw e}
+  return best;
+}
+function draw(win){
+  board.forEach((v,c)=>{
+    marks[c].textContent=c===last?'●':'';
+    cells[c].setAttribute('class','cell'+(v?' taken p'+v:'')+(v&&win&&!win.includes(c)?' faded':''));
+    cells[c].setAttribute('aria-label',`Ring ${(c>>3)+1}, sector ${c%8+1}, ${['empty','yours','computer'][v]}`);
+  });
+  $('score').textContent=`Wins: ${score[0]}  Losses: ${score[1]}  Draws: ${score[2]}`;
+}
+function move(c,p){
+  board[c]=p;last=c;
+  const w=winLine(c,p);
+  if(w||!empties().length){
+    over=true;score[w?p-1:2]++;
+    try{localStorage.setItem('cttt',JSON.stringify(score))}catch(e){}
+    $('status').textContent=w?(p===1?'You win with four in a row!':'The computer wins.'):'Draw. The board is full.';
+  }else{
+    turn=3-p;
+    $('status').textContent=turn===1?'Your turn (yellow)':'Computer is thinking…';
+    if(turn===2)timer=setTimeout(()=>move(choose(),2),350);
+  }
+  draw(w);
+}
+function human(c){if(!over&&turn===1&&!board[c])move(c,1)}
+function start(){
+  clearTimeout(timer);board=Array(N).fill(0);over=false;last=-1;turn=+$('first').value;
+  $('status').textContent=turn===1?'Your turn (yellow)':'Computer is thinking…';
+  draw();
+  if(turn===2)timer=setTimeout(()=>move(choose(),2),350);
+}
+$('new').onclick=$('first').onchange=$('level').onchange=start;
+start();
+</script>
+</body>
+</html>
